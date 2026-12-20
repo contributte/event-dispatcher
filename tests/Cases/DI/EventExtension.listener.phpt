@@ -10,9 +10,13 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\EventDispatcher\Event;
 use Tester\Assert;
 use Tests\Fixtures\ClassAttributedListener;
+use Tests\Fixtures\ConventionNamedListener;
 use Tests\Fixtures\InferredMethodAttributedListener;
 use Tests\Fixtures\InvokableAttributedListener;
 use Tests\Fixtures\MethodAttributedListener;
+use Tests\Fixtures\MixedAttributedListener;
+use Tests\Fixtures\PriorityOrderListener;
+use Tests\Fixtures\SubscriberWithAttributeListener;
 use Tests\Fixtures\TypedEvent;
 
 require_once __DIR__ . '/../../bootstrap.php';
@@ -201,4 +205,125 @@ Toolkit::test(function (): void {
 		ServiceCreationException::class,
 		'#public __invoke\(\) handler#',
 	);
+});
+
+// Reject invalid attribute definitions at compile time.
+Toolkit::test(function (): void {
+	$cases = [
+		'NamedDispatcherListener' => '#named dispatchers are not supported#',
+		'MissingMethodClassListener' => '#does not have callable method onMissing#',
+		'PrivateMethodClassListener' => '#does not have callable method onPrivate#',
+		'NoParameterInferredListener' => '~must define event in #\[AsEventListener\]~',
+		'BaseEventInferredListener' => '~must define event in #\[AsEventListener\]~',
+		'UnionInferredListener' => '~must define event in #\[AsEventListener\]~',
+	];
+
+	foreach ($cases as $class => $message) {
+		Assert::exception(
+			static function () use ($class): void {
+				ContainerBuilder::of()
+					->withCompiler(function (Compiler $compiler) use ($class): void {
+						$compiler->addExtension('events', new EventDispatcherExtension());
+						$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\\' . $class]]);
+					})->build();
+			},
+			ServiceCreationException::class,
+			$message,
+		);
+	}
+});
+
+// Resolve handler by on<Event> naming convention when class attribute has only event.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\ConventionNamedListener']]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	$event = new Event();
+	$em->dispatch($event, 'kernel.request');
+
+	/** @var ConventionNamedListener $listener */
+	$listener = $container->getByType(ConventionNamedListener::class);
+	Assert::equal([$event], $listener->onCall);
+});
+
+// Combine multiple class attributes with method attributes on the same service.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\MixedAttributedListener']]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	$em->dispatch(new Event(), 'listener.mixed.one');
+	$em->dispatch(new Event(), 'listener.mixed.two');
+	$em->dispatch(new Event(), 'listener.mixed.method');
+
+	/** @var MixedAttributedListener $listener */
+	$listener = $container->getByType(MixedAttributedListener::class);
+	Assert::same(['one', 'two', 'method'], $listener->calls);
+});
+
+// Call listeners ordered by priority.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\PriorityOrderListener']]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+	$em->dispatch(new Event(), 'listener.order');
+
+	/** @var PriorityOrderListener $listener */
+	$listener = $container->getByType(PriorityOrderListener::class);
+	Assert::same(['high', 'low'], $listener->calls);
+});
+
+// Register subscriber events and attributes of the same service, each exactly once.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\SubscriberWithAttributeListener']]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	Assert::count(1, $em->getListeners('listener.both.subscriber'));
+	Assert::count(1, $em->getListeners('listener.both.attribute'));
+
+	$em->dispatch(new Event(), 'listener.both.subscriber');
+	$em->dispatch(new Event(), 'listener.both.attribute');
+
+	/** @var SubscriberWithAttributeListener $listener */
+	$listener = $container->getByType(SubscriberWithAttributeListener::class);
+	Assert::same(['subscriber', 'attribute'], $listener->calls);
+});
+
+// Skip services without a resolvable class.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig([
+			'services' => [
+				'factoryOnly' => ['create' => 'Nette\Utils\ArrayHash::from', 'arguments' => [[]], 'type' => 'Nette\Utils\ArrayHash'],
+				'listener' => 'Tests\Fixtures\MethodAttributedListener',
+			]]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+	Assert::true($em->hasListeners('listener.method'));
 });
