@@ -67,7 +67,7 @@ final class Reflector
 			}
 		}
 
-		return $listeners;
+		return array_values(array_filter($listeners));
 	}
 
 	/**
@@ -88,10 +88,15 @@ final class Reflector
 		ReflectionClass $reflection,
 		?ReflectionMethod $method,
 		ReflectionAttribute $attribute,
-	): ListenerDefinition
+	): ?ListenerDefinition
 	{
 		$listener = $attribute->newInstance();
 		$className = $reflection->getName();
+
+		// Same as Symfony: subscribers define their events in getSubscribedEvents(), nothing is inferred for them
+		if ($listener->event === null && is_a($className, EventSubscriberInterface::class, true)) {
+			return null;
+		}
 
 		if ($listener->dispatcher !== null) {
 			throw new ServiceCreationException(sprintf(

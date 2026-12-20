@@ -10,6 +10,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\EventDispatcher\Event;
 use Tester\Assert;
 use Tests\Fixtures\ClassAttributedListener;
+use Tests\Fixtures\ConcreteContractListener;
 use Tests\Fixtures\ConventionNamedListener;
 use Tests\Fixtures\InferredMethodAttributedListener;
 use Tests\Fixtures\InvokableAttributedListener;
@@ -326,4 +327,55 @@ Toolkit::test(function (): void {
 	/** @var EventDispatcherInterface $em */
 	$em = $container->getByType(EventDispatcherInterface::class);
 	Assert::true($em->hasListeners('listener.method'));
+});
+
+// Register attributes of a service declared by an interface type and a concrete factory.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig([
+			'services' => [
+			'listener' => [
+				'type' => 'Tests\Fixtures\ListenerContract',
+				'create' => 'Tests\Fixtures\ConcreteContractListener',
+			]]]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	$event = new Event();
+	$em->dispatch($event, 'listener.contract');
+
+	/** @var ConcreteContractListener $listener */
+	$listener = $container->getService('listener');
+	Assert::equal([$event], $listener->onCall);
+});
+
+// Do not infer attribute events on subscribers, same as Symfony.
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\SubscriberWithInferredAttributes']]);
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	Assert::true($em->hasListeners('listener.inferred.subscriber'));
+	Assert::false($em->hasListeners(TypedEvent::class));
+});
+
+// Watch source files of attributed services, so attribute-only changes rebuild the container.
+Toolkit::test(function (): void {
+	$compiler = new Compiler();
+	$compiler->addExtension('events', new EventDispatcherExtension());
+	$compiler->addConfig(['services' => ['listener' => 'Tests\Fixtures\MethodAttributedListener']]);
+	$compiler->setClassName('Container_AttributeDependency');
+	$compiler->compile();
+
+	$file = (new ReflectionClass(MethodAttributedListener::class))->getFileName();
+	Assert::contains($file, array_keys($compiler->exportDependencies()[1]));
 });

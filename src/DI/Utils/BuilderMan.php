@@ -7,6 +7,7 @@ use Nette\DI\Container;
 use Nette\DI\ContainerBuilder;
 use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
+use ReflectionClass;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 final class BuilderMan
@@ -84,6 +85,12 @@ final class BuilderMan
 				continue;
 			}
 
+			// Nette tracks class structure, but not attributes, so watch the source file explicitly
+			$file = (new ReflectionClass($className))->getFileName();
+			if ($file !== false) {
+				$this->builder->addDependency($file);
+			}
+
 			$listeners = [...$listeners, ...Reflector::getAttributedListeners($serviceName, $className)];
 		}
 
@@ -95,6 +102,12 @@ final class BuilderMan
 	 */
 	private function getDefinitionClass(ServiceDefinition $definition): ?string
 	{
+		// Prefer the concrete factory class, the declared type may be an interface or a base class
+		$entity = $definition->getEntity();
+		if (is_string($entity) && class_exists($entity)) {
+			return $entity;
+		}
+
 		$type = $definition->getType();
 		if ($type !== null && class_exists($type)) {
 			return $type;
