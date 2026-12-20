@@ -20,7 +20,7 @@
   "require": {
     "php": ">=8.2",
     "nette/di": "^3.1.8",
-    "symfony/event-dispatcher": "^6.4.3 || ^7.0.3 || ^8.0.0"
+    "symfony/event-dispatcher": "^7.0.3 || ^8.0.0"
   },
   "require-dev": {
     "psr/log": "^2.0.0 || ^3.0.0",
