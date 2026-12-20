@@ -36,8 +36,8 @@ Autoloaded services can be registered either as Symfony event subscribers or wit
 
 | State       | Version | Branch   | Nette | PHP     |
 |-------------|---------|----------|-------|---------|
-| dev         | `^0.10` | `master` | 3.1+  | `>=8.2` |
-| stable      | `^0.9`  | `master` | 3.1+  | `>=8.2` |
+| dev         | `^0.11` | `master` | 3.1+  | `>=8.2` |
+| stable      | `^0.10` | `master` | 3.1+  | `>=8.2` |
 
 ## Development
 
