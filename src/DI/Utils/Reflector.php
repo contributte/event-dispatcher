@@ -118,7 +118,7 @@ final class Reflector
 
 		$eventName = $listener->event ?? self::inferAttributedEventName($reflection, $methodName);
 
-		return new ListenerDefinition($serviceName, $eventName, $methodName, $listener->priority ?? 0);
+		return new ListenerDefinition($serviceName, $eventName, $methodName, (int) $listener->priority);
 	}
 
 	/**
