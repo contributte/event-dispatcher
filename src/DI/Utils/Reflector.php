@@ -118,7 +118,7 @@ final class Reflector
 
 		$eventName = $listener->event ?? self::inferAttributedEventName($reflection, $methodName);
 
-		return new ListenerDefinition($serviceName, $eventName, $methodName, (int) $listener->priority);
+		return new ListenerDefinition($serviceName, $eventName, $methodName, self::normalizePriority($listener->priority));
 	}
 
 	/**
@@ -197,6 +197,11 @@ final class Reflector
 		}
 
 		return 'on' . $normalized;
+	}
+
+	private static function normalizePriority(mixed $priority): int
+	{
+		return is_int($priority) ? $priority : 0;
 	}
 
 }
