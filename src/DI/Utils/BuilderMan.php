@@ -8,6 +8,7 @@ use Nette\DI\ContainerBuilder;
 use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
 use ReflectionClass;
+use ReflectionMethod;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 final class BuilderMan
@@ -53,12 +54,16 @@ final class BuilderMan
 	{
 		$listeners = [];
 
-		/** @var array<string, ServiceDefinition> $subscribers */
 		$subscribers = $this->builder->findByType(EventSubscriberInterface::class);
 
 		foreach ($subscribers as $serviceName => $subscriber) {
-			$className = $this->getDefinitionClass($subscriber);
+			$className = $subscriber instanceof ServiceDefinition ? $this->getDefinitionClass($subscriber) : $subscriber->getType();
 			if ($className === null || !is_a($className, EventSubscriberInterface::class, true)) {
+				continue;
+			}
+
+			// Events of interface or abstract class are not known
+			if ((new ReflectionMethod($className, 'getSubscribedEvents'))->isAbstract()) {
 				continue;
 			}
 
