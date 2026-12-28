@@ -5,6 +5,7 @@ use Contributte\Tester\Toolkit;
 use Contributte\Tester\Utils\ContainerBuilder;
 use Contributte\Tester\Utils\Neonkit;
 use Nette\DI\Compiler;
+use Nette\DI\ServiceCreationException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Contracts\EventDispatcher\Event;
@@ -275,4 +276,156 @@ Toolkit::test(function (): void {
 
 	Assert::type(FooSubscriber::class, $container->getService('foo'));
 	Assert::false($container->getByType(EventDispatcherInterface::class)->hasListeners());
+});
+
+// Aliased subscriber is registered only once
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					first: @foo
+					second: @first
+					third: @Tests\Fixtures\FooSubscriber
+					foo: Tests\Fixtures\FooSubscriber
+			NEON
+			));
+		})->build();
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'foobar');
+
+	Assert::equal([$event], $container->getByType(FooSubscriber::class)->onCall);
+});
+
+// Alias is registered when listeners of the aliased service are not known
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					foo: Tests\Fixtures\SubscriberFactory::create()
+					alias:
+						create: @foo
+						type: Tests\Fixtures\FooSubscriber
+					second: @alias
+			NEON
+			));
+		})->build();
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'foobar');
+
+	Assert::equal([$event], $container->getService('foo')->onCall);
+});
+
+// Service created from the same class is not an alias
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					first: Tests\Fixtures\FooSubscriber
+					second: Tests\Fixtures\FooSubscriber
+			NEON
+			));
+		})->build();
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'foobar');
+
+	Assert::equal([$event], $container->getService('first')->onCall);
+	Assert::equal([$event], $container->getService('second')->onCall);
+});
+
+// Alias with own setup is a separate instance
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					foo: Tests\Fixtures\FooSubscriber
+					separate:
+						create: @foo
+						setup:
+							- $onCall([])
+			NEON
+			));
+		})->build();
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'foobar');
+
+	Assert::notSame($container->getService('foo'), $container->getService('separate'));
+	Assert::equal([$event], $container->getService('foo')->onCall);
+	Assert::equal([$event], $container->getService('separate')->onCall);
+});
+
+// Alias of container
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					foo: Tests\Fixtures\FooSubscriber
+					alias: @container
+			NEON
+			));
+		})->build();
+
+	Assert::same($container, $container->getService('alias'));
+	Assert::count(1, $container->getByType(EventDispatcherInterface::class)->getListeners('foobar'));
+});
+
+// Circular alias and alias of missing service are reported by Nette DI
+Toolkit::test(function (): void {
+	foreach (['first: @second, second: @first', 'first: @Tests\Fixtures\FooSubscriber', 'first: @missing'] as $services) {
+		Assert::exception(function () use ($services): void {
+			ContainerBuilder::of()
+				->withCompiler(function (Compiler $compiler) use ($services): void {
+					$compiler->addExtension('events', new EventDispatcherExtension());
+					$compiler->addConfig(Neonkit::load(sprintf('services: {bar: Tests\Fixtures\BarSubscriber, %s}', $services)));
+				})->build();
+		}, ServiceCreationException::class, '%A%first%A%');
+	}
+});
+
+// Alias of imported subscriber
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					alias: @foo
+					foo:
+						type: Tests\Fixtures\FooSubscriber
+						imported: true
+			NEON
+			));
+		})->build();
+
+	$subscriber = new FooSubscriber();
+	$container->addService('foo', $subscriber);
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'foobar');
+
+	Assert::equal([$event], $subscriber->onCall);
+});
+
+// Anonymous services with numeric names
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(['services' => array_fill(0, 12, FooSubscriber::class)]);
+		})->build();
+
+	Assert::count(12, $container->getByType(EventDispatcherInterface::class)->getListeners('foobar'));
 });

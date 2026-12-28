@@ -5,6 +5,7 @@ namespace Contributte\EventDispatcher\DI\Utils;
 use Contributte\EventDispatcher\LazyListener;
 use Nette\DI\Container;
 use Nette\DI\ContainerBuilder;
+use Nette\DI\Definitions\Reference;
 use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
 use ReflectionClass;
@@ -67,10 +68,10 @@ final class BuilderMan
 				continue;
 			}
 
-			$listeners = [...$listeners, ...Reflector::getSubscriberListeners($serviceName, $className)];
+			$listeners[$serviceName] = Reflector::getSubscriberListeners($serviceName, $className);
 		}
 
-		return $listeners;
+		return $this->withoutAliasDuplicates($listeners);
 	}
 
 	/**
@@ -96,10 +97,76 @@ final class BuilderMan
 				$this->builder->addDependency($file);
 			}
 
-			$listeners = [...$listeners, ...Reflector::getAttributedListeners($serviceName, $className)];
+			$listeners[$serviceName] = Reflector::getAttributedListeners($serviceName, $className);
 		}
 
-		return $listeners;
+		return $this->withoutAliasDuplicates($listeners);
+	}
+
+	/**
+	 * Alias returns the same instance as the aliased service, so the same listener must not be registered for both of them
+	 *
+	 * @param array<int|string, list<ListenerDefinition>> $listenersByService
+	 * @return list<ListenerDefinition>
+	 */
+	private function withoutAliasDuplicates(array $listenersByService): array
+	{
+		$aliases = [];
+		$registered = [];
+
+		foreach ($listenersByService as $serviceName => $listeners) {
+			$aliases[$serviceName] = $this->getAliasedService((string) $serviceName);
+
+			if ($aliases[$serviceName] === null) {
+				foreach ($listeners as $listener) {
+					$registered[$serviceName][$listener->eventName][$listener->methodName] = true;
+				}
+			}
+		}
+
+		$result = [];
+
+		foreach ($listenersByService as $serviceName => $listeners) {
+			$aliased = $aliases[$serviceName];
+
+			if ($aliased !== null) {
+				$known = $registered[$aliased] ?? [];
+				$listeners = array_values(array_filter(
+					$listeners,
+					static fn (ListenerDefinition $listener): bool => !isset($known[$listener->eventName][$listener->methodName]),
+				));
+
+				foreach ($listeners as $listener) {
+					$registered[$aliased][$listener->eventName][$listener->methodName] = true;
+				}
+			}
+
+			$result = [...$result, ...$listeners];
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Returns name of the service whose instance is returned by the given alias, null when the service is not an alias
+	 */
+	private function getAliasedService(string $serviceName): ?string
+	{
+		$definition = $this->builder->getDefinition($serviceName);
+
+		// Alias with setup is a separate instance
+		if (
+			!$definition instanceof ServiceDefinition
+			|| !($reference = $definition->getEntity()) instanceof Reference
+			|| $definition->getFactory()->arguments !== []
+			|| $definition->getSetup() !== []
+		) {
+			return null;
+		}
+
+		$aliased = $reference->isType() ? $this->builder->getByType($reference->getValue()) : $reference->getValue();
+
+		return $aliased !== null ? $this->getAliasedService($aliased) ?? $aliased : null;
 	}
 
 	/**
