@@ -166,7 +166,12 @@ final class BuilderMan
 
 		$aliased = $reference->isType() ? $this->builder->getByType($reference->getValue()) : $reference->getValue();
 
-		return $aliased !== null ? $this->getAliasedService($aliased) ?? $aliased : null;
+		// Alias which refers to itself is reported by Nette DI
+		if ($aliased === null || $aliased === $serviceName) {
+			return null;
+		}
+
+		return $this->getAliasedService($aliased) ?? $aliased;
 	}
 
 	/**

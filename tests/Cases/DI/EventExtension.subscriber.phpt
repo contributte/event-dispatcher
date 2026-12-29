@@ -12,6 +12,7 @@ use Symfony\Contracts\EventDispatcher\Event;
 use Tester\Assert;
 use Tester\FileMock;
 use Tests\Fixtures\BaseSubscriber;
+use Tests\Fixtures\ChildSubscriber;
 use Tests\Fixtures\FooSubscriber;
 use Tests\Fixtures\MultiSubscriber;
 use Tests\Fixtures\PrioritizedSubscriber;
@@ -384,7 +385,14 @@ Toolkit::test(function (): void {
 
 // Circular alias and alias of missing service are reported by Nette DI
 Toolkit::test(function (): void {
-	foreach (['first: @second, second: @first', 'first: @Tests\Fixtures\FooSubscriber', 'first: @missing'] as $services) {
+	$cases = [
+		'first: @second, second: @first',
+		'first: @Tests\Fixtures\FooSubscriber',
+		'first: @missing',
+		'first: {create: @Tests\Fixtures\FooSubscriber, autowired: self}, foo: Tests\Fixtures\FooSubscriber',
+	];
+
+	foreach ($cases as $services) {
 		Assert::exception(function () use ($services): void {
 			ContainerBuilder::of()
 				->withCompiler(function (Compiler $compiler) use ($services): void {
@@ -428,4 +436,34 @@ Toolkit::test(function (): void {
 		})->build();
 
 	Assert::count(12, $container->getByType(EventDispatcherInterface::class)->getListeners('foobar'));
+});
+
+// Alias of more specific type listens also to events which are not known for the aliased service
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					base:
+						type: Tests\Fixtures\BaseSubscriber
+						imported: true
+					child:
+						create: @base
+						type: Tests\Fixtures\ChildSubscriber
+			NEON
+			));
+		})->build();
+
+	$subscriber = new ChildSubscriber();
+	$container->addService('base', $subscriber);
+
+	$dispatcher = $container->getByType(EventDispatcherInterface::class);
+	$base = new Event();
+	$dispatcher->dispatch($base, 'base');
+	$child = new Event();
+	$dispatcher->dispatch($child, 'child');
+
+	Assert::same([$base], $subscriber->onCall);
+	Assert::same([$base, $child], $subscriber->onChildCall);
 });
