@@ -379,3 +379,110 @@ Toolkit::test(function (): void {
 	$file = (new ReflectionClass(MethodAttributedListener::class))->getFileName();
 	Assert::contains($file, array_keys($compiler->exportDependencies()[1]));
 });
+
+// Alias is registered only when listeners of the aliased service are not known
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					listener: Tests\Fixtures\MethodAttributedListener
+					alias: @listener
+					imported:
+						type: Tests\Fixtures\ClassAttributedListener
+						imported: true
+					importedAlias: @imported
+			NEON
+			));
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	Assert::count(1, $em->getListeners('listener.method'));
+	Assert::count(1, $em->getListeners('listener.class'));
+});
+
+// Listener aliased by name, type and chain, before and after its definition
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					before: @listener
+					chain: @after
+					listener: Tests\Fixtures\MethodAttributedListener
+					after: @listener
+					typed: @Tests\Fixtures\MethodAttributedListener
+			NEON
+			));
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	// The same method listens to more events
+	foreach (['listener.method', TypedEvent::class, 'listener.repeat.one', 'listener.repeat.two'] as $eventName) {
+		Assert::count(1, $em->getListeners($eventName), $eventName);
+	}
+
+	$event = new Event();
+	$em->dispatch($event, 'listener.method');
+	$em->dispatch($event, 'listener.repeat.one');
+	$em->dispatch($event, 'listener.repeat.two');
+
+	$listener = $container->getService('listener');
+	Assert::same($listener, $container->getService('chain'));
+	Assert::equal([$event], $listener->onMethodCall);
+	Assert::equal([$event, $event], $listener->onRepeatedCall);
+});
+
+// Two listeners of the same class and separate instance created by alias with setup
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					first: Tests\Fixtures\MethodAttributedListener
+					second: Tests\Fixtures\MethodAttributedListener
+					separate:
+						create: @first
+						setup:
+							- $onMethodCall([])
+			NEON
+			));
+		})->build();
+
+	$event = new Event();
+	$container->getByType(EventDispatcherInterface::class)->dispatch($event, 'listener.method');
+
+	foreach (['first', 'second', 'separate'] as $name) {
+		Assert::equal([$event], $container->getService($name)->onMethodCall, $name);
+	}
+});
+
+// Subscriber with attribute is aliased
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('events', new EventDispatcherExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				services:
+					listener: Tests\Fixtures\SubscriberWithAttributeListener
+					alias: @listener
+			NEON
+			));
+		})->build();
+
+	/** @var EventDispatcherInterface $em */
+	$em = $container->getByType(EventDispatcherInterface::class);
+
+	Assert::true($em->hasListeners());
+
+	foreach ($em->getListeners() as $eventName => $listeners) {
+		Assert::count(1, $listeners, (string) $eventName);
+	}
+});
