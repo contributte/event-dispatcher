@@ -403,6 +403,30 @@ Toolkit::test(function (): void {
 	}
 });
 
+// Circular alias with types is not reported by Nette DI, other listeners are registered
+Toolkit::test(function (): void {
+	$cases = [
+		['first' => 'second', 'second' => 'first'],
+		['first' => 'second', 'second' => 'third', 'third' => 'first'],
+		['first' => 'second', 'second' => 'third', 'third' => 'second'],
+	];
+
+	foreach ($cases as $aliases) {
+		$container = ContainerBuilder::of()
+			->withCompiler(function (Compiler $compiler) use ($aliases): void {
+				$compiler->addExtension('events', new EventDispatcherExtension());
+				$compiler->addConfig(Neonkit::load('services: {bar: Tests\Fixtures\BarSubscriber}'));
+
+				foreach ($aliases as $name => $aliased) {
+					$compiler->addConfig(Neonkit::load(sprintf('services: {%s: {create: @%s, type: Tests\Fixtures\FooSubscriber}}', $name, $aliased)));
+				}
+			})->build();
+
+		Assert::type(EventDispatcherInterface::class, $container->getByType(EventDispatcherInterface::class));
+		Assert::count(1, $container->getByType(EventDispatcherInterface::class)->getListeners('baz'));
+	}
+});
+
 // Alias of imported subscriber
 Toolkit::test(function (): void {
 	$container = ContainerBuilder::of()

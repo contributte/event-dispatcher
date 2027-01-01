@@ -149,9 +149,12 @@ final class BuilderMan
 
 	/**
 	 * Returns name of the service whose instance is returned by the given alias, null when the service is not an alias
+	 *
+	 * @param list<string> $visited Names of already visited services
 	 */
-	private function getAliasedService(string $serviceName): ?string
+	private function getAliasedService(string $serviceName, array $visited = []): ?string
 	{
+		$visited[] = $serviceName;
 		$definition = $this->builder->getDefinition($serviceName);
 
 		// Alias with setup is a separate instance
@@ -166,12 +169,12 @@ final class BuilderMan
 
 		$aliased = $reference->isType() ? $this->builder->getByType($reference->getValue()) : $reference->getValue();
 
-		// Alias which refers to itself is reported by Nette DI
-		if ($aliased === null || $aliased === $serviceName) {
+		// Circular alias does not refer to any service, Nette DI reports it or the container fails when the service is created
+		if ($aliased === null || in_array($aliased, $visited, true)) {
 			return null;
 		}
 
-		return $this->getAliasedService($aliased) ?? $aliased;
+		return $this->getAliasedService($aliased, $visited) ?? $aliased;
 	}
 
 	/**
