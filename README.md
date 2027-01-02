@@ -2,7 +2,7 @@
 
 <p align=center>
   <a href="https://github.com/contributte/event-dispatcher/actions"><img src="https://badgen.net/github/checks/contributte/event-dispatcher/master?cache=300"></a>
-  <a href="https://coveralls.io/r/contributte/event-dispatcher"><img src="https://badgen.net/coveralls/c/github/contributte/event-dispatcher?cache=300"></a>
+  <a href="https://codecov.io/gh/contributte/event-dispatcher"><img src="https://badgen.net/codecov/c/github/contributte/event-dispatcher"></a>
   <a href="https://packagist.org/packages/contributte/event-dispatcher"><img src="https://badgen.net/packagist/dm/contributte/event-dispatcher"></a>
   <a href="https://packagist.org/packages/contributte/event-dispatcher"><img src="https://badgen.net/packagist/v/contributte/event-dispatcher"></a>
 </p>
